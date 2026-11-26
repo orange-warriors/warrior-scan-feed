@@ -5,6 +5,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# De feed heeft een snelheidslimiet. Twee runs tegelijk zou die meteen raken.
+concurrency:
+  group: wordfence-feed
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,10 +21,29 @@ jobs:
         env:
           WF_KEY: ${{ secrets.WORDFENCE_API_KEY }}
         run: |
-          curl -sS --fail --retry 3 --retry-delay 60 \
-            -H "Authorization: Bearer $WF_KEY" \
-            -o raw.json \
-            https://www.wordfence.com/api/intelligence/v3/vulnerabilities/scanner
+          set -uo pipefail
+          url=https://www.wordfence.com/api/intelligence/v3/vulnerabilities/scanner
+          code=000
+          for poging in 1 2 3; do
+            code=$(curl -sS -o raw.json -w '%{http_code}' \
+              -H "Authorization: Bearer $WF_KEY" "$url") || code=000
+            if [ "$code" = "200" ]; then
+              break
+            fi
+            # Bij 429 niet opnieuw proberen: dat verergert de limiet alleen en
+            # levert een waarschuwingsmail van Wordfence op. De nachtelijke run
+            # is de herkansing.
+            if [ "$code" = "429" ]; then
+              echo "::error::Wordfence antwoordt met 429, de sleutel zit aan zijn limiet. Niet opnieuw proberen, wacht op de nachtelijke run."
+              exit 1
+            fi
+            echo "Poging $poging gaf status $code, over 120 seconden nog een keer."
+            sleep 120
+          done
+          if [ "$code" != "200" ]; then
+            echo "::error::Feed niet opgehaald, laatste status $code"
+            exit 1
+          fi
           ls -l raw.json
       - name: Omzetten naar emmers
         run: node build-feed.mjs raw.json out
