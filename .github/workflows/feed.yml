@@ -1,0 +1,40 @@
+name: wordfence-feed
+on:
+  schedule:
+    - cron: "20 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Feed ophalen
+        env:
+          WF_KEY: ${{ secrets.WORDFENCE_API_KEY }}
+        run: |
+          curl -sS --fail --retry 3 --retry-delay 60 \
+            -H "Authorization: Bearer $WF_KEY" \
+            -o raw.json \
+            https://www.wordfence.com/api/intelligence/v3/vulnerabilities/scanner
+          ls -l raw.json
+      - name: Omzetten naar emmers
+        run: node build-feed.mjs raw.json out
+      - name: Publiceren op branch data
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/pub && cp -r out/. /tmp/pub/
+          cd /tmp/pub
+          git init -q
+          git config user.name "feed-bot"
+          git config user.email "feed-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "feed $(date -u +%F)"
+          git push -q --force \
+            "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            HEAD:data
