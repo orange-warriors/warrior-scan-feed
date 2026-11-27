@@ -9,7 +9,13 @@ const MAX_KEY = "9".repeat(36);
 
 // --- versiesleutel, identiek aan paragraaf 10 van docs/checkcatalogus.md ---
 function verKey(version) {
-  const v = String(version ?? "").trim();
+  let v = String(version ?? "").trim();
+  // Één leidende v weghalen. Zonder dit is die letter de eerste letter, blijft het
+  // releasedeel leeg en valt v4.9.8 onder elk bereik uit. Op 2026-11-27 gemeten:
+  // 10 grenzen in de feed beginnen zo, en een plugin-readme schrijft het ook.
+  if (v.length > 1 && (v[0] === "v" || v[0] === "V") && v[1] >= "0" && v[1] <= "9") {
+    v = v.slice(1);
+  }
   const letter = v.match(/[A-Za-z]/);
   const release = letter ? v.slice(0, letter.index) : v;
   const groups = release.split(/[^0-9]+/).filter(Boolean).slice(0, 6);
